@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jade Turtle Mahjong</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:16px Palatino,"Book Antiqua",Georgia,serif;color:#f6ecd2;overflow:hidden;background:radial-gradient(circle at 50% 40%,#17694b,#083224 70%,#041b14);background-size:140% 140%;animation:drift 18s ease-in-out infinite alternate}
+@keyframes drift{to{background-position:100% 100%}}
+section{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;gap:10px;padding:14px;overflow:auto}
+section.on{display:flex;animation:in .35s}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+.mid{margin:auto;display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;max-width:560px}
+h1{font-size:clamp(2.2rem,8vw,4rem);color:#e8c66a;font-weight:400}
+button{font:inherit;color:inherit;background:#0c4532;border:1px solid #c9a14a;border-radius:6px;padding:8px 14px;cursor:pointer;transition:.2s}
+button:hover{background:#c9a14a;color:#08291d;transform:translateY(-2px)}
+button:focus-visible,.t:focus-visible{outline:3px solid #7fe3ff}
+.mid>button{width:240px}
+header,nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+header{gap:18px;font-variant-numeric:tabular-nums}
+#wrap{flex:1;width:100%;min-height:0;overflow:auto;display:flex}
+#sizer{margin:auto;position:relative;flex:none}
+#board{position:absolute;transform-origin:0 0}
+.t{position:absolute;width:48px;height:64px;padding:0;border:0;border-radius:6px;background:linear-gradient(135deg,#fffdf3,#eadfbf);box-shadow:2px 2px 0 #cdbd92,4px 4px 0 #b9a77a,6px 6px 0 #1d6b4c,10px 11px 9px #0008;cursor:pointer;transition:opacity .35s,transform .35s,filter .2s}
+.t:hover{transform:none;background:#fff8dc}
+.t svg{width:100%;height:100%;display:block;pointer-events:none}
+.dim .t.blocked{filter:brightness(.72)}
+.t.sel{background:#ffe79a;filter:drop-shadow(0 0 9px #ffd34d)}
+.t.hint{animation:hint .6s 4 alternate}
+@keyframes hint{to{filter:drop-shadow(0 0 12px #5ff)}}
+.t.no{animation:no .3s}
+@keyframes no{33%{transform:translateX(-4px)}66%{transform:translateX(4px)}}
+.t.gone{opacity:0;transform:translateY(-30px) scale(1.3);pointer-events:none}
+#over{position:fixed;inset:0;background:#041b14f2;display:none;z-index:999}
+#over.on{display:flex}
+label{display:flex;justify-content:space-between;gap:20px;width:280px}
+.fall{position:fixed;top:-70px;font-size:48px;z-index:1000;pointer-events:none;animation:fall 3.5s linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(540deg)}}
+@media(max-width:600px){header{gap:10px;font-size:14px}nav button{padding:7px 9px;font-size:14px}section{padding:8px}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important}}
+</style></head><body>
+<section id="menu"><div class="mid"><h1>Jade Turtle<br>Mahjong</h1>
+<button data-a="play">Play</button><button data-a="cont" id="cont">Continue</button><button data-a="modes">Game modes</button><button data-a="stats">Statistics</button><button data-a="settings">Settings</button><button data-a="how">How to play</button></div></section>
+<section id="modes"><div class="mid"><h1>Choose a layout</h1><div id="layouts" class="mid"></div><button data-a="menu">Back</button></div></section>
+<section id="game"><header id="hud"></header><div id="wrap"><div id="sizer"><div id="board"></div></div></div>
+<nav><button data-a="menu">Menu</button><button data-a="new">New game</button><button data-a="restart">Restart</button><button data-a="undo">Undo</button><button data-a="hint">Hint</button><button data-a="shuffle">Shuffle</button><button data-a="pause">Pause</button><button data-a="zoom">Zoom</button><button data-a="full">Fullscreen</button><button data-a="settings">Settings</button></nav></section>
+<section id="settings"><div class="mid"><h1>Settings</h1>
+<label>Sound effects<input type="checkbox" id="sfx"></label><label>Effects volume<input type="range" id="vol" max="100"></label>
+<label>Music<input type="checkbox" id="music"></label><label>Music volume<input type="range" id="mvol" max="100"></label>
+<label>Shade blocked tiles<input type="checkbox" id="dim"></label><button data-a="back">Back</button></div></section>
+<section id="stats"><div class="mid"><h1>Statistics</h1><div id="statbody"></div><button data-a="menu">Back</button></div></section>
+<section id="how"><div class="mid"><h1>How to play</h1>
+<p>Remove all the tiles in matching pairs. A tile is free when nothing lies on top of it and its left or right side is open.</p>
+<p>Suit, wind and dragon tiles must be identical. Any flower matches any flower, and any season matches any season.</p>
+<p>Keys: arrows move between free tiles, Enter selects. H hint, U undo, S shuffle, R restart, N new, P or Esc pause, F fullscreen.</p>
+<p>Scoring: 100 per pair, +50 for a match within 5 seconds, −50 per hint, −200 per shuffle, plus a time bonus for winning.</p><button data-a="menu">Back</button></div></section>
+<section id="over"><div class="mid" id="msg"></div></section>
+
+<script>
+// ---------- rules (no DOM) ----------
+const rect=(z,x,y,w,h)=>{const a=[];for(let j=0;j<h;j++)for(let i=0;i<w;i++)a.push([(x+i)*2,(y+j)*2,z]);return a};
+const LAYOUTS={
+Turtle:[...[[1,12],[3,8],[2,10],[1,12],[1,12],[2,10],[3,8],[1,12]].flatMap(([x,w],y)=>rect(0,x,y,w,1)),
+ ...rect(0,0,3.5,1,1),...rect(0,13,3.5,2,1),...rect(1,4,1,6,6),...rect(2,5,2,4,4),...rect(3,6,3,2,2),...rect(4,6.5,3.5,1,1)],
+Fortress:[0,1].flatMap(z=>[...rect(z,0,0,12,1),...rect(z,0,7,12,1),...rect(z,0,1,1,6),...rect(z,11,1,1,6)]).concat(
+ [[0,0],[10,0],[0,6],[10,6]].flatMap(([x,y])=>rect(2,x,y,2,2)),rect(0,4,2,4,4),rect(1,5,3,2,2)),
+Pyramid:[...rect(0,0,0,10,6),...rect(1,1,1,8,4),...rect(2,2,2,6,2)],
+Dragon:[...[0,3,6].flatMap(y=>[...rect(0,0,y,12,1),...rect(1,1,y,10,1),...rect(2,3,y,6,1)]),...rect(0,11,1,1,2),...rect(0,0,4,1,2)],
+Simple:[...rect(0,0,0,8,6),...rect(1,1,1,6,4)]};
+const group=f=>f<34?f:f<38?34:35;
+const near=(a,b)=>Math.abs(a.x-b.x)<2&&Math.abs(a.y-b.y)<2;
+function free(t,all){let l=0,r=0;for(const o of all){if(o.g||o===t)continue;
+ if(o.z>t.z&&near(o,t))return false;
+ if(o.z===t.z&&Math.abs(o.y-t.y)<2){if(o.x===t.x-2)l=1;if(o.x===t.x+2)r=1}}return !(l&&r)}
+function moves(all){const f=all.filter(t=>!t.g&&free(t,all)),m=[];f.forEach((a,i)=>f.slice(i+1).forEach(b=>{if(group(a.f)===group(b.f))m.push([a,b])}));return m}
+const mix=a=>{for(let i=a.length;i>1;){const j=Math.random()*i--|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function allPairs(){const p=[];for(let f=0;f<34;f++)p.push([f,f],[f,f]);p.push([34,35],[36,37],[38,39],[40,41]);return p}
+// Solvable by construction: play the empty-faced board backwards, giving each free pair matching faces.
+function assign(tiles,pairs){for(let n=0;n<2000;n++){const sim=tiles.map(t=>({x:t.x,y:t.y,z:t.z,g:t.g,t})),out=[];let ok=true;
+ for(const p of mix([...pairs])){const f=mix(sim.filter(s=>!s.g&&free(s,sim)));if(f.length<2){ok=false;break}
+  f[0].g=f[1].g=true;out.push([f[0].t,p[0]],[f[1].t,p[1]])}
+ if(ok){out.forEach(([t,f])=>t.f=f);return true}}return false}
+function deal(name){const tiles=LAYOUTS[name].map(([x,y,z])=>({x,y,z,g:false}));return assign(tiles,mix(allPairs()).slice(0,tiles.length/2))?tiles:deal(name)}
+</script>
+
+<script>
+// ---------- interface ----------
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const set=load('jt-set',{sfx:true,music:false,vol:60,mvol:30,dim:true});
+const stats=load('jt-stats',{played:0,won:0,best:{},high:[]});
+let G=load('jt-save',null),sel=null,els=[],screen='menu',prev='menu',halted=false,zoom=false,last=0,busy=false;
+const save=()=>store('jt-save',G);
+const clock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+
+let ac;
+function tone(freq,dur,vol,delay=0,type='sine'){if(!ac||!vol)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+delay;
+ o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(vol/400,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur)}
+const SOUNDS={click:[300],pick:[660],match:[784,1175],bad:[150,110],win:[523,659,784,1047,1319]};
+const sound=n=>set.sfx&&SOUNDS[n].forEach((f,i)=>tone(f,.25,set.vol,i*.09,'triangle'));
+let step=0;setInterval(()=>{if(set.music&&!document.hidden){const s=[262,294,330,392,440,523];tone(s[[0,2,4,3,5,4,1,2][step++%8]],1.6,set.mvol/2);if(step%8==1)tone(131,3,set.mvol/2)}},600);
+addEventListener('pointerdown',wake);addEventListener('keydown',wake);
+function wake(){ac??=new (window.AudioContext||window.webkitAudioContext)();ac.resume()}
+
+const INK=['#b3261e','#17603f','#1d4e89'];
+function art(f){const n=f%9+1,txt=(s,y,size,c)=>`<text x="24" y="${y}" font-size="${size}" text-anchor="middle" fill="${c}" font-family="KaiTi,STKaiti,serif" font-weight="bold">${s}</text>`;
+ const P=[[[24,32]],[[24,18],[24,46]],[[12,14],[24,32],[36,50]],[[14,18],[34,18],[14,46],[34,46]],[[13,15],[35,15],[24,32],[13,49],[35,49]],[[14,14],[34,14],[14,32],[34,32],[14,50],[34,50]],[[11,10],[24,16],[37,22],[15,37],[33,37],[15,52],[33,52]],[[15,11],[33,11],[15,25],[33,25],[15,39],[33,39],[15,53],[33,53]],[[11,14],[24,14],[37,14],[11,32],[24,32],[37,32],[11,50],[24,50],[37,50]]];
+ let s='',label=f<27?n:'';
+ if(f<9){if(n==1)s='<path d="M13 40Q10 20 27 18Q27 8 36 12L43 15L36 18Q40 40 24 44L8 56L16 40Z" fill="#17603f"/><path d="M19 30Q34 26 30 40Z" fill="#b3261e"/><circle cx="33" cy="14" r="2" fill="#fff"/><path d="M23 43v11m7-13v11" stroke="#b3261e" stroke-width="2"/>';
+  else s=P[n-1].map(([x,y],i)=>`<path d="M${x} ${y-7}v14m-3-14h6m-6 7h6m-6 7h6" stroke="${INK[n%2&&i==0?0:1]}" stroke-width="3" fill="none"/>`).join('')}
+ else if(f<18){const r=n==1?15:n<4?8:n<7?7:5;s=P[n-1].map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${INK[(i+n)%3]}" stroke-width="${r/3+1}"/><circle cx="${x}" cy="${y}" r="${r/3}" fill="${INK[(i+n+1)%3]}"/>`).join('')}
+ else if(f<27)s=txt('一二三四五六七八九'[n-1],29,25,INK[2])+txt('萬',56,25,INK[0]);
+ else if(f<31){s=txt('東南西北'[f-27],44,34,INK[2]);label='ESWN'[f-27]}
+ else if(f<33)s=txt('中發'[f-31],45,36,INK[f-31]);
+ else if(f==33)s='<path d="M9 10h30v44H9zM14 16h20v32H14z" fill="none" stroke="#1d4e89" stroke-width="3"/>';
+ else{const i=f-34;s=txt('梅蘭菊竹春夏秋冬'[i],33,28,INK[i<4?0:1])+txt(['Plum','Orchid','Mum','Bamboo','Spring','Summer','Autumn','Winter'][i],55,10,INK[2])}
+ return `<svg viewBox="0 0 48 64">${s}<text x="3" y="9" font-size="8" fill="#765">${label}</text></svg>`}
+const NAMES=f=>f<27?`${['Bamboo','Circle','Character'][f/9|0]} ${f%9+1}`:['East','South','West','North','Red dragon','Green dragon','White dragon','Plum','Orchid','Chrysanthemum','Bamboo flower','Spring','Summer','Autumn','Winter'][f-27];
+
+function show(id){if(id!='settings')prev=id;screen=id;document.querySelectorAll('section:not(#over)').forEach(s=>s.classList.toggle('on',s.id==id));
+ $('cont').style.display=G?'':'none';if(id=='game')fit();
+ if(id=='stats')$('statbody').innerHTML=`<p>Games played ${stats.played}, won ${stats.won}</p><h3>Best times</h3>${Object.keys(LAYOUTS).map(k=>`<p>${k}: ${stats.best[k]!=null?clock(stats.best[k]):'none yet'}</p>`).join('')}<h3>High scores</h3>${stats.high.map((h,i)=>`<p>${i+1}. ${h.score} on ${h.layout}</p>`).join('')||'<p>Win a game to set one.</p>'}`}
+function start(name){const t=deal(name);G={layout:name,tiles:t,start:t.map(t=>t.f),hist:[],moves:0,score:0,time:0,counted:false};save();open_()}
+function open_(){close_();sel=null;busy=false;$('board').innerHTML='';
+ els=G.tiles.map(t=>{const e=document.createElement('button');e.className='t';e.style.cssText=`left:${t.x*24-t.z*6+30}px;top:${t.y*32-t.z*6+30}px;z-index:${t.z*100+t.y+t.x}`;
+  e.onclick=()=>pick(t);$('board').append(e);return e});show('game');draw();check()}
+function fit(){if(!G)return;const w=Math.max(...G.tiles.map(t=>t.x))*24+120,h=Math.max(...G.tiles.map(t=>t.y))*32+140,W=$('wrap');
+ let k=Math.min(W.clientWidth/w,W.clientHeight/h,1.5);if(zoom)k=Math.max(k*1.8,.8);
+ $('board').style.transform=`scale(${k})`;Object.assign($('sizer').style,{width:w*k+'px',height:h*k+'px'})}
+addEventListener('resize',fit);
+function hud(){const left=G.tiles.filter(t=>!t.g).length;$('hud').innerHTML=`<span>${G.layout}</span><span>Time ${clock(G.time)}</span><span>Moves ${G.moves}</span><span>Score ${G.score}</span><span>Tiles ${left}</span><span>Pairs open ${moves(G.tiles).length}</span>`}
+function draw(){$('board').classList.toggle('dim',set.dim);G.tiles.forEach((t,i)=>{const e=els[i],ok=!t.g&&free(t,G.tiles);
+ if(e.dataset.f!=t.f){e.dataset.f=t.f;e.innerHTML=art(t.f);e.ariaLabel=NAMES(t.f)}
+ e.className='t'+(t.g?' gone':ok?'':' blocked')+(sel===t?' sel':'');e.disabled=t.g;e.tabIndex=ok?0:-1});hud()}
+const flash=(t,c)=>{const e=els[G.tiles.indexOf(t)];e.classList.remove(c);void e.offsetWidth;e.classList.add(c)};
+function pick(t){if(t.g||halted)return;if(!free(t,G.tiles)){sound('bad');flash(t,'no');return}
+ if(!sel||sel===t){sel=sel?null:t;sound('pick');draw();return}
+ if(group(sel.f)!==group(t.f)){sound('bad');sel=t;draw();flash(t,'no');return}
+ if(!G.counted){G.counted=true;stats.played++;store('jt-stats',stats)}
+ const pts=100+(Date.now()-last<5000?50:0);last=Date.now();
+ G.hist.push({m:[G.tiles.indexOf(sel),G.tiles.indexOf(t)],pts});sel.g=t.g=true;sel=null;G.moves++;G.score+=pts;sound('match');save();draw();check()}
+function panel(html){halted=true;$('msg').innerHTML=html;$('over').classList.add('on');$('msg').querySelector('button')?.focus()}
+function close_(){halted=false;$('over').classList.remove('on')}
+const btn=(a,l)=>`<button data-a="${a}">${l}</button>`;
+function check(){if(G.tiles.every(t=>t.g))return win();
+ if(!moves(G.tiles).length)panel('<h1>No moves left</h1>'+btn('shuffle','Shuffle tiles')+btn('undo','Undo')+btn('restart','Restart')+btn('new','New game'))}
+function win(){const bonus=Math.max(0,3000-G.time*3),score=G.score+bonus,b=stats.best[G.layout];stats.won++;stats.best[G.layout]=b==null?G.time:Math.min(b,G.time);
+ stats.high=[...stats.high,{score,layout:G.layout}].sort((a,b)=>b.score-a.score).slice(0,5);store('jt-stats',stats);
+ const name=G.layout,time=G.time,n=G.moves;G=null;save();sound('win');
+ panel(`<h1>Board cleared</h1><p>${name} in ${clock(time)} with ${n} moves</p><p>Score ${score} (time bonus ${bonus})</p>`+btn('modes','Play again')+btn('menu','Main menu'));
+ for(let i=0;i<50;i++){const d=document.createElement('div');d.className='fall';d.textContent=['🀄','🀅','🀙','🀐'][i%4];d.style.left=Math.random()*100+'vw';d.style.animationDelay=Math.random()*2+'s';document.body.append(d);setTimeout(()=>d.remove(),6000)}}
+const A={
+ play:()=>start('Turtle'),cont:()=>G&&open_(),modes:()=>{close_();show('modes')},menu:()=>{close_();save();show('menu')},
+ stats:()=>show('stats'),how:()=>show('how'),settings:()=>show('settings'),back:()=>{show(prev);if(prev=='game')draw()},
+ new:()=>start(G?G.layout:'Turtle'),
+ restart:()=>{if(!G)return;G.tiles.forEach((t,i)=>{t.g=false;t.f=G.start[i]});Object.assign(G,{hist:[],moves:0,score:0,time:0});save();open_()},
+ undo:()=>{const h=G?.hist.pop();if(!h)return sound('bad');close_();sel=null;
+  if(h.faces){G.tiles.forEach((t,i)=>t.f=h.faces[i]);G.score+=200}else{h.m.forEach(i=>G.tiles[i].g=false);G.score-=h.pts;G.moves--}save();draw();check()},
+ hint:()=>{const m=moves(G.tiles)[0];if(!m)return;G.score-=50;sel=null;draw();m.forEach(t=>flash(t,'hint'))},
+ shuffle:()=>{const live=G.tiles.filter(t=>!t.g),by={};live.forEach(t=>(by[group(t.f)]??=[]).push(t.f));
+  const pairs=Object.values(by).flatMap(a=>a.reduce((p,f,i)=>(i%2?p[p.length-1].push(f):p.push([f]),p),[])),faces=G.tiles.map(t=>t.f);
+  if(!assign(G.tiles,pairs))return panel('<h1>Cannot shuffle</h1><p>These positions cannot be cleared in any order. Undo a move or restart.</p>'+btn('undo','Undo')+btn('restart','Restart'));
+  close_();sel=null;G.hist.push({faces});G.score-=200;save();draw()},
+ pause:()=>panel('<h1>Paused</h1>'+btn('resume','Resume')+btn('menu','Main menu')),resume:close_,
+ zoom:()=>{zoom=!zoom;fit()},
+ full:()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()};
+addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){wake();sound('click');A[b.dataset.a]()}});
+addEventListener('keydown',e=>{if(screen!='game'||!G||e.ctrlKey||e.metaKey)return;const k=e.key.toLowerCase();
+ if(halted){if(k=='p'||k=='escape')close_();return}
+ const a={h:'hint',u:'undo',s:'shuffle',r:'restart',n:'new',p:'pause',escape:'pause',f:'full'}[k];if(a)return A[a]();
+ const d={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}[k];if(!d)return;e.preventDefault();
+ const list=els.filter(x=>x.tabIndex==0&&!x.disabled),cur=document.activeElement;if(!list.includes(cur))return list[0]?.focus();
+ const score=x=>{const dx=x.offsetLeft-cur.offsetLeft,dy=x.offsetTop-cur.offsetTop,f=dx*d[0]+dy*d[1];return f>0?f+3*Math.abs(dx*d[1]+dy*d[0]):1e9};
+ list.filter(x=>score(x)<1e9).sort((a,b)=>score(a)-score(b))[0]?.focus()});
+for(const id of ['sfx','music','dim','vol','mvol']){const e=$(id),k=e.type=='checkbox'?'checked':'value';e[k]=set[id];e.oninput=()=>{set[id]=k=='checked'?e[k]:+e[k];store('jt-set',set)}}
+$('layouts').innerHTML=Object.keys(LAYOUTS).map(n=>`<button data-l="${n}">${n}, ${LAYOUTS[n].length} tiles</button>`).join('');
+$('layouts').onclick=e=>e.target.dataset.l&&start(e.target.dataset.l);
+setInterval(()=>{if(G&&screen=='game'&&!halted&&!document.hidden){G.time++;hud();save()}},1000);
+show('menu');
+</script></body></html>
